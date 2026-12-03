@@ -217,7 +217,6 @@ final class PurchaseFileCoEditing
             $this->notifier->notifyContractChanged(
                 $purchase,
                 $actor,
-                array_map(static fn (JwtUser $approver): int => $approver->getId(), $approvers),
                 (string) $file->getOriginalName(),
             );
         } catch (\Throwable $e) {

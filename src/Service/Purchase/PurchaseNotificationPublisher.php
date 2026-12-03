@@ -156,18 +156,12 @@ final class PurchaseNotificationPublisher
     /**
      * Текст договора поменялся после согласования — автору и профильному заму.
      * Согласовавшие роли отдельным письмом не зовутся: действия от них нет.
-     *
-     * @param list<int> $approvers id согласовавших
      */
-    public function notifyContractChanged(PurchaseRequest $request, JwtUser $actor, array $approvers, string $fileName): void
+    public function notifyContractChanged(PurchaseRequest $request, JwtUser $actor, string $fileName): void
     {
-        if ($approvers === []) {
-            return;
-        }
-
         $this->publish(
             'contract_changed', $request, $actor, $this->viewersOf($request),
-            sprintf('Договор по закупке «%s» изменён после вашего согласования', $this->titleOf($request)),
+            sprintf('Договор по закупке «%s» изменён после согласования', $this->titleOf($request)),
             'Договор изменён',
             $fileName !== '' ? $fileName : null,
         );
