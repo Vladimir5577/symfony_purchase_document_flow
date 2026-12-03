@@ -68,7 +68,6 @@ final class PurchaseContractCatalog
     public function remove(PurchaseContract $contract): void
     {
         foreach ($contract->getFiles()->toArray() as $file) {
-            $this->storage->delete($file->getStorageKey());
             $this->em->remove($file);
         }
         $this->em->remove($contract);

@@ -18,7 +18,6 @@ use App\Repository\Purchase\PurchaseRouteTemplateRepository;
 use App\Service\Purchase\ApprovalRouteBuilder;
 use App\Service\Purchase\ApprovalRouteEditor;
 use App\Service\Purchase\PurchaseApiPresenter;
-use App\Service\Purchase\PurchaseFileStorageService;
 use App\Service\Purchase\PurchaseRouteException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -45,7 +44,6 @@ final class PurchaseRouteController extends AbstractController
         private readonly PurchaseRouteTemplateRepository $templates,
         private readonly PurchaseRouteDefaultRepository $defaults,
         private readonly PurchaseRequestRepository $requests,
-        private readonly PurchaseFileStorageService $files,
         private readonly ApprovalRouteEditor $editor,
         private readonly ApprovalRouteBuilder $builder,
         private readonly PurchaseApiPresenter $presenter,
@@ -210,16 +208,7 @@ final class PurchaseRouteController extends AbstractController
             }
 
             $requests = $this->requests->findUsingTemplate($template);
-            $storageKeys = [];
-            foreach ($requests as $request) {
-                foreach ($request->getFiles() as $file) {
-                    $storageKeys[] = $file->getStorageKey();
-                }
-            }
             $this->editor->delete($template, $requests);
-            foreach ($storageKeys as $storageKey) {
-                $this->files->delete($storageKey);
-            }
 
             return $this->json(null, Response::HTTP_NO_CONTENT);
         });

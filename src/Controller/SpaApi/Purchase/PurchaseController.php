@@ -27,7 +27,6 @@ use App\Service\Purchase\ApprovalRouteBuilder;
 use App\Service\Purchase\PurchaseAccess;
 use App\Service\Purchase\PurchaseApiPresenter;
 use App\Service\Purchase\PurchaseContractCatalog;
-use App\Service\Purchase\PurchaseFileStorageService;
 use App\Service\Purchase\PurchaseApprovalWorkflow;
 use App\Service\Purchase\PurchaseRequestEditor;
 use App\Service\Purchase\PurchaseRoster;
@@ -53,7 +52,6 @@ final class PurchaseController extends AbstractController
         private readonly PurchaseApiPresenter $presenter,
         private readonly PurchaseApprovalWorkflow $workflow,
         private readonly PurchaseRequestEditor $editor,
-        private readonly PurchaseFileStorageService $fileStorage,
         private readonly EntityManagerInterface $em,
         private readonly PurchaseAccess $access,
         private readonly PurchaseRoster $roster,
@@ -734,13 +732,8 @@ final class PurchaseController extends AbstractController
         return null;
     }
 
-    /**
-     * Физически сносит заявку: файлы в бакете, потом строку.
-     * Дочерние этапы/задачи/комменты уедут каскадом.
-     */
     private function wipePurchase(PurchaseRequest $purchase): void
     {
-        $this->fileStorage->deleteAllFor($purchase);
         $this->em->remove($purchase);
         $this->em->flush();
     }

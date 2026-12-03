@@ -350,10 +350,6 @@ final class PurchaseFileController extends AbstractController
             return $this->json(['error' => SpaApiError::ACCESS_DENIED], Response::HTTP_FORBIDDEN);
         }
 
-        // Содержимое сносим до строки: ключ хранится только в ней, и без него
-        // объект уже никак не найти — останется висеть в бакете навсегда.
-        $this->storage->delete($fileEntity->getStorageKey());
-
         $description = sprintf(
             '%s: %s',
             $fileEntity->getType()->getLabel(),

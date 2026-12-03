@@ -129,10 +129,6 @@ final class PurchaseFileStorageService
         ]);
     }
 
-    /**
-     * Объекта может уже не быть — например, бакет чистили руками. Это не повод
-     * отказываться удалять строку: иначе она останется навсегда неудаляемой.
-     */
     /** Перезапись того же ключа: id, имя и тип вложения не меняются. */
     public function replace(string $storageKey, string $body): void
     {
@@ -152,25 +148,18 @@ final class PurchaseFileStorageService
         }
 
         try {
-            $this->s3->deleteObject([
-                'Bucket' => $this->bucket,
-                'Key' => $storageKey,
-            ]);
+            $this->deleteObject($storageKey);
         } catch (S3Exception) {
             // Уже удалён или недоступен — продолжаем.
         }
     }
 
-    /**
-     * Снести вложения заявки перед удалением самой заявки.
-     *
-     * Строки уедут сами (orphanRemoval), а объекты остались бы висеть в бакете
-     * навсегда, и найти их потом было бы уже нечем: ключи хранятся только в них.
-     */
-    public function deleteAllFor(PurchaseRequest $purchase): void
+    public function deleteObject(string $storageKey): void
     {
-        foreach ($purchase->getFiles() as $file) {
-            $this->delete($file->getStorageKey());
-        }
+        $this->s3->deleteObject([
+            'Bucket' => $this->bucket,
+            'Key' => $storageKey,
+            '@http' => ['connect_timeout' => 3, 'timeout' => 15],
+        ]);
     }
 }

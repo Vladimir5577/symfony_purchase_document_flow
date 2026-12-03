@@ -26,6 +26,14 @@ services:
       # Справочник, RabbitMQ, OnlyOffice, MinIO и nginx монолита
       - project-net
 
+  purchase_file_cleanup:
+    extends:
+      service: php_purchase
+    container_name: purchase_file_cleanup
+    command: ["php", "bin/console", "app:purchase:clean-files", "--watch", "--no-debug"]
+    depends_on:
+      - postgres_purchase
+
   nginx_purchase:
     build:
       context: .
