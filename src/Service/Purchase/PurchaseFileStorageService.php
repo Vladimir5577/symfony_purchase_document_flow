@@ -161,16 +161,4 @@ final class PurchaseFileStorageService
         }
     }
 
-    /**
-     * Снести вложения заявки перед удалением самой заявки.
-     *
-     * Строки уедут сами (orphanRemoval), а объекты остались бы висеть в бакете
-     * навсегда, и найти их потом было бы уже нечем: ключи хранятся только в них.
-     */
-    public function deleteAllFor(PurchaseRequest $purchase): void
-    {
-        foreach ($purchase->getFiles() as $file) {
-            $this->delete($file->getStorageKey());
-        }
-    }
 }

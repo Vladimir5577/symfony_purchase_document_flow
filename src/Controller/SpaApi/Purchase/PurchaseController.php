@@ -735,13 +735,20 @@ final class PurchaseController extends AbstractController
     }
 
     /**
-     * Физически сносит заявку: файлы в бакете, потом строку.
+     * Сносит заявку. Объекты в бакете — только после успешного flush:
+     * ключи уже скопированы, а при ошибке записи файлы остаются на месте.
      * Дочерние этапы/задачи/комменты уедут каскадом.
      */
     private function wipePurchase(PurchaseRequest $purchase): void
     {
-        $this->fileStorage->deleteAllFor($purchase);
+        $storageKeys = [];
+        foreach ($purchase->getFiles() as $file) {
+            $storageKeys[] = $file->getStorageKey();
+        }
         $this->em->remove($purchase);
         $this->em->flush();
+        foreach ($storageKeys as $storageKey) {
+            $this->fileStorage->delete($storageKey);
+        }
     }
 }

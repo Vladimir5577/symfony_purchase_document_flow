@@ -67,12 +67,16 @@ final class PurchaseContractCatalog
     /** Сносит файлы договора и сам договор. Ссылки заявок уходят каскадом, заявки остаются. */
     public function remove(PurchaseContract $contract): void
     {
+        $storageKeys = [];
         foreach ($contract->getFiles()->toArray() as $file) {
-            $this->storage->delete($file->getStorageKey());
+            $storageKeys[] = $file->getStorageKey();
             $this->em->remove($file);
         }
         $this->em->remove($contract);
         $this->em->flush();
+        foreach ($storageKeys as $storageKey) {
+            $this->storage->delete($storageKey);
+        }
     }
 
     /**
