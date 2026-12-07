@@ -140,15 +140,19 @@ final class PurchaseCategoryController extends AbstractController
             return $this->json(['error' => SpaApiError::PURCHASE_CATEGORY_IN_USE], Response::HTTP_CONFLICT);
         }
 
-        // Строки уедут каскадом, а объекты в бакете искать потом будет уже нечем:
-        // ключи хранятся только в них.
-        $this->storage->delete($category->getImageKey());
+        // Ключи собираем до flush, а сносим из бакета после успешной записи в БД:
+        // при ошибке удаления строки картинки не потеряются.
+        $imageKeys = [$category->getImageKey()];
         foreach ($category->getItems() as $item) {
-            $this->storage->delete($item->getImageKey());
+            $imageKeys[] = $item->getImageKey();
         }
 
         $this->em->remove($category);
         $this->em->flush();
+
+        foreach ($imageKeys as $imageKey) {
+            $this->storage->delete($imageKey);
+        }
 
         return $this->json(null, Response::HTTP_NO_CONTENT);
     }
@@ -237,11 +241,13 @@ final class PurchaseCategoryController extends AbstractController
             return $this->json(['error' => SpaApiError::PURCHASE_CATEGORY_NOT_FOUND], Response::HTTP_NOT_FOUND);
         }
 
-        $this->storage->delete($item->getImageKey());
+        $imageKey = $item->getImageKey();
 
         $category->removeItem($item);
         $this->em->remove($item);
         $this->em->flush();
+
+        $this->storage->delete($imageKey);
 
         return $this->json($this->present($category));
     }
@@ -349,9 +355,11 @@ final class PurchaseCategoryController extends AbstractController
             return $this->json(['error' => SpaApiError::PURCHASE_CATEGORY_NOT_FOUND], Response::HTTP_NOT_FOUND);
         }
 
-        $this->storage->delete($category->getImageKey());
+        $imageKey = $category->getImageKey();
         $category->setImageKey(null);
         $this->em->flush();
+
+        $this->storage->delete($imageKey);
 
         return $this->json($this->present($category));
     }
@@ -409,9 +417,11 @@ final class PurchaseCategoryController extends AbstractController
             return $this->json(['error' => SpaApiError::PURCHASE_CATEGORY_NOT_FOUND], Response::HTTP_NOT_FOUND);
         }
 
-        $this->storage->delete($item->getImageKey());
+        $imageKey = $item->getImageKey();
         $item->setImageKey(null);
         $this->em->flush();
+
+        $this->storage->delete($imageKey);
 
         return $this->json($this->present($category));
     }
