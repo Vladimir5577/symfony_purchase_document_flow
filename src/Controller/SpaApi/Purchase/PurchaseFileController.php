@@ -25,6 +25,7 @@ use Aws\S3\Exception\S3Exception;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\OptimisticLockException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\HeaderUtils;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -37,7 +38,7 @@ use Symfony\Component\Security\Http\Attribute\CurrentUser;
 #[Route('/spa/api/purchase/purchases/{id}/files', requirements: ['id' => '\d+'])]
 final class PurchaseFileController extends AbstractController
 {
-    private const MAX_FILE_SIZE = 10 * 1024 * 1024;
+    private const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
     public function __construct(
         private readonly PurchaseRequestRepository $purchaseRepo,
@@ -69,7 +70,10 @@ final class PurchaseFileController extends AbstractController
         }
 
         $uploaded = $request->files->get('file');
-        if ($uploaded === null) {
+        if ($uploaded instanceof UploadedFile && in_array($uploaded->getError(), [\UPLOAD_ERR_INI_SIZE, \UPLOAD_ERR_FORM_SIZE], true)) {
+            return $this->json(['error' => SpaApiError::POST_FILE_TOO_LARGE], Response::HTTP_BAD_REQUEST);
+        }
+        if (!$uploaded instanceof UploadedFile || !$uploaded->isValid()) {
             return $this->json(['error' => SpaApiError::FILE_NOT_PROVIDED], Response::HTTP_BAD_REQUEST);
         }
 
