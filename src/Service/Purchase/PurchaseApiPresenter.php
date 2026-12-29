@@ -635,11 +635,7 @@ final class PurchaseApiPresenter
         }
 
         $this->directory->users($users);
-        if ($forList) {
-            $this->directory->prefetchOrganizationPaths($organizations);
-        } else {
-            $this->directory->organizations($organizations);
-        }
+        $this->directory->prefetchOrganizationPaths($organizations);
     }
 
     /**

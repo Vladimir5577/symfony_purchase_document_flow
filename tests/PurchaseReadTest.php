@@ -62,7 +62,7 @@ final class PurchaseReadTest extends WebTestCase
             INSERT INTO purchase_approval_task (stage_id, position, assignment_type, role_code, created_at)
                 VALUES (2, 2, 'ROLE', 'LEGAL', '2025-01-01');
             SQL);
-        $get = static function (string $path, int $id) use ($kernel, $key): array {
+        $get = static function (string $path, int $id, int $status = 200) use ($kernel, $key): array {
             $encode = static fn (string $s): string => rtrim(strtr(base64_encode($s), '+/', '-_'), '=');
             $token = $encode('{"alg":"RS256","typ":"JWT"}').'.'.$encode(json_encode([
                 'username' => 'test'.$id, 'id' => $id, 'roles' => [$id === 1 ? 'ROLE_ADMIN' : 'ROLE_USER'],
@@ -73,7 +73,7 @@ final class PurchaseReadTest extends WebTestCase
                 'HTTP_AUTHORIZATION' => 'Bearer '.$token.'.'.$encode($signature),
             ]);
             $response = $kernel->handle($request, catch: false);
-            self::assertSame(200, $response->getStatusCode());
+            self::assertSame($status, $response->getStatusCode());
 
             return json_decode($response->getContent(), true, flags: JSON_THROW_ON_ERROR);
         };
@@ -83,6 +83,16 @@ final class PurchaseReadTest extends WebTestCase
         foreach ([1 => 2, 6 => 1, 7 => 1, 9 => 0] as $id => $expected) {
             self::assertSame(['total' => $expected], $get($count, $id));
         }
+        self::assertSame(0, $http->getRequestsCount());
+        $index = '/decision-required/index';
+        $window = '/decision-required?ids=';
+        foreach ([$index, $window.'1'] as $path) {
+            self::assertSame(401, $kernel->handle(Request::create('/spa/api/purchase/purchases'.$path))->getStatusCode());
+        }
+        foreach (['', '0', '-1', '2x', '1,,3', '1,2,3,4,5,6', '2147483648'] as $invalid) {
+            $get($window.$invalid, 1, 400);
+        }
+        self::assertSame(['items' => [], 'total' => 0], $get($index, 9));
         self::assertSame(0, $http->getRequestsCount());
         $page = $get('?page_size=2', 1);
         self::assertSame([1, 2], array_column($page['items'], 'id'));
@@ -112,8 +122,38 @@ final class PurchaseReadTest extends WebTestCase
         $boundary = $get('?page=4&page_size=0', 1);
         self::assertSame([], $boundary['items']);
         self::assertSame(['current_page' => 4, 'items_per_page' => 1, 'total_items' => 3, 'total_pages' => 3], $boundary['pagination']);
+        self::assertSame([['id' => 2, 'pay' => false], ['id' => 1, 'pay' => false]], $get($index, 1)['items']);
         self::assertSame(1, $get('/decision-required', 7)['total']);
+        foreach ([1, 6, 7, 8, 9] as $id) {
+            $full = $get('/decision-required', $id);
+            self::assertSame($full, $get($window.'1,2,1,3,99', $id));
+            $compact = $get($index, $id);
+            self::assertSame(array_column($full['items'], 'id'), array_column($compact['items'], 'id'));
+            self::assertSame($full['items'], $compact['cards'] ?? []);
+        }
+        $db->getNativeConnection()->exec(<<<'SQL'
+            INSERT INTO purchase_approver (id, user_id, position) VALUES (2, 5, 2);
+            INSERT INTO purchase_approver_role (role_code, approver_id) VALUES ('DIRECTOR', 2);
+            INSERT INTO purchase_approval_stage (id, purchase_request_id, position, purpose, status, created_at) VALUES
+                (4, 1, 2, 'SIGN_OFF', 'SKIPPED', '2025-02-01'),
+                (5, 1, 3, 'PAYMENT', 'PENDING', '2025-02-01');
+            INSERT INTO purchase_approval_task (stage_id, position, assignment_type, role_code, role_name, created_at)
+                VALUES (1, 3, 'ROLE', 'DIRECTOR', 'Director', '2025-02-01');
+            SQL);
+        $em->clear();
+        self::assertSame([['id' => 1, 'pay' => true]], $get($index, 5)['items']);
+        self::assertFalse($get($index, 1)['items'][1]['pay']);
+        $director = $get($window.'1,2', 5);
+        self::assertSame(1, $director['total']);
+        self::assertSame($director['items'][0]['stages'][0]['tasks'][2]['id'], $director['items'][0]['actions']['activeTaskId']);
+        $db->executeStatement("UPDATE purchase_approval_stage SET status = 'PENDING' WHERE id = 4");
+        $em->clear();
+        self::assertFalse($get($index, 5)['items'][0]['pay']);
+        $db->executeStatement('UPDATE purchase_approval_task SET assignee_user_id = 12 WHERE stage_id = 2 AND position = 1');
+        self::assertSame([], $get($window.'2', 8)['items']);
+        self::assertSame([2], array_column($get($index, 12)['items'], 'id'));
         $db->executeStatement("UPDATE purchase_approval_task SET decision = 'APPROVED' WHERE stage_id = 1");
+        self::assertSame([], $get($window.'1', 5)['items']);
         self::assertSame(['total' => 0], $get($count, 7));
         self::assertSame(['total' => 1], $get($count, 1));
         $db->executeStatement("UPDATE purchase_approval_stage SET status = 'COMPLETED' WHERE id = 2");

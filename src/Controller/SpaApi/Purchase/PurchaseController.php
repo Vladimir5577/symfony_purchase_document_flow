@@ -217,38 +217,63 @@ final class PurchaseController extends AbstractController
         ]);
     }
 
-    /**
-     * Inbox: заявки, ждущие решения этого человека, по порядку.
-     *
-     * Ролевого гейта нет — очередь сама и есть ответ: пусто, если сейчас не
-     * твоя задача. Раньше это был только разбор директора; теперь любой этап,
-     * где указатель стоит на мне. ROLE_ADMIN видит все такие заявки, не только
-     * адресованные ему: он закрывает задачу за адресата.
-     *
-     * Отдаётся карточками целиком, а не списком id: модалка показывает позиции
-     * и обоснование, и догружать их по одной — лишний круг на каждую заявку.
-     *
-     * Объявлен до /{id}: иначе «decision-required» уйдёт в маршрут карточки.
-     */
-    #[Route('/decision-required', name: 'spa_api_purchases_decision_required', methods: ['GET'])]
-    public function decisionRequired(#[CurrentUser] ?JwtUser $user): JsonResponse
+    #[Route('/decision-required/index', name: 'spa_api_purchases_decision_index', methods: ['GET'])]
+    public function decisionIndex(#[CurrentUser] ?JwtUser $user): JsonResponse
     {
         if (!$user instanceof JwtUser) {
             throw $this->createAccessDeniedException();
         }
 
-        $queue = $this->roster->isAdmin($user)
-            ? $this->purchaseRepo->findAllDecisionRequired()
-            : $this->purchaseRepo->findDecisionRequiredFor($user->getId(), $this->roster->roleCodesOf($user->getId()));
+        $userId = $this->roster->isAdmin($user) ? null : $user->getId();
+        $roles = $userId === null ? [] : $this->roster->roleCodesOf($userId);
+        $items = $this->purchaseRepo->decisionIndex($userId, $roles);
+        if ($items === [] || count($items) > 5) {
+            return $this->json(['items' => $items, 'total' => count($items)]);
+        }
+
+        $cards = $this->decisionCards($userId, $roles, array_column($items, 'id'));
+        $visible = array_column($cards, 'id');
+        $items = array_values(array_filter($items, static fn (array $item): bool => in_array($item['id'], $visible, true)));
+
+        return $this->json(['items' => $items, 'total' => count($items), 'cards' => $cards]);
+    }
+
+    #[Route('/decision-required', name: 'spa_api_purchases_decision_required', methods: ['GET'])]
+    public function decisionRequired(Request $request, #[CurrentUser] ?JwtUser $user): JsonResponse
+    {
+        if (!$user instanceof JwtUser) {
+            throw $this->createAccessDeniedException();
+        }
+
+        $ids = null;
+        if ($request->query->has('ids')) {
+            $raw = $request->query->all()['ids'];
+            if (!is_string($raw) || !preg_match('/^[1-9][0-9]{0,9}(,[1-9][0-9]{0,9}){0,4}$/D', $raw)
+                || max(explode(',', $raw)) > 2147483647) {
+                return $this->json(['error' => SpaApiError::PURCHASE_INVALID_ITEM], Response::HTTP_BAD_REQUEST);
+            }
+            $ids = array_map('intval', explode(',', $raw));
+        }
+
+        $userId = $this->roster->isAdmin($user) ? null : $user->getId();
+        $items = $this->decisionCards(
+            $userId,
+            $userId === null ? [] : $this->roster->roleCodesOf($userId),
+            $ids,
+        );
+
+        return $this->json(['items' => $items, 'total' => count($items)]);
+    }
+
+    private function decisionCards(?int $userId, array $roles, ?array $ids): array
+    {
+        $queue = $this->purchaseRepo->findDecisionRequired($userId, $roles, $ids);
         $this->presenter->prefetch($queue);
 
-        return $this->json([
-            'items' => array_map(
-                fn (PurchaseRequest $purchase): array => $this->presenter->presentDetail($purchase),
-                $queue,
-            ),
-            'total' => count($queue),
-        ]);
+        return array_map(
+            fn (PurchaseRequest $purchase): array => $this->presenter->presentDetail($purchase),
+            $queue,
+        );
     }
 
     /**

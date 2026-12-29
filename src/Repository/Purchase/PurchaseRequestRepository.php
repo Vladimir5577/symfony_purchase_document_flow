@@ -6,6 +6,8 @@ use App\Entity\Purchase\PurchaseApprovalStage;
 use App\Entity\Purchase\PurchaseRequest;
 use App\Entity\Purchase\PurchaseRouteTemplate;
 use App\Enum\Purchase\PurchaseProgressStatus;
+use App\Enum\Purchase\PurchaseRoleCode;
+use App\Enum\Purchase\PurchaseStagePurpose;
 use App\Enum\Purchase\PurchaseStageStatus;
 use App\Enum\Purchase\PurchaseStatus;
 use App\Enum\Purchase\PurchaseTaskAssignment;
@@ -50,26 +52,76 @@ class PurchaseRequestRepository extends ServiceEntityRepository
      * @param list<string> $roleCodes роли модуля, выданные пользователю
      * @return list<PurchaseRequest>
      */
-    public function findDecisionRequiredFor(int $userId, array $roleCodes): array
+    public function findDecisionRequired(?int $userId, array $roleCodes, ?array $ids): array
     {
-        return $this->decisionRequiredForQuery($userId, $roleCodes)->getQuery()->getResult();
+        $qb = $this->decisionRequiredForQuery($userId, $roleCodes);
+        if ($ids !== null) {
+            $qb->andWhere('p.id IN (:ids)')->setParameter('ids', $ids);
+        }
+
+        $items = $qb->leftJoin('p.category', 'category')->addSelect('category')->getQuery()->getResult();
+        foreach (array_chunk($items, 500) as $batch) {
+            $this->warmUpListItems($batch);
+            $this->createQueryBuilder('pr')
+                ->leftJoin('pr.files', 'f')->addSelect('f')
+                ->leftJoin('f.contract', 'owner')->addSelect('owner')
+                ->andWhere('pr.id IN (:ids)')
+                ->setParameter('ids', $batch)
+                ->getQuery()->getResult();
+            $this->createQueryBuilder('pr')
+                ->leftJoin('pr.contractLinks', 'link')->addSelect('link')
+                ->leftJoin('link.contract', 'c')->addSelect('c')
+                ->leftJoin('c.files', 'cf')->addSelect('cf')
+                ->andWhere('pr.id IN (:ids)')
+                ->setParameter('ids', $batch)
+                ->getQuery()->getResult();
+        }
+
+        return $items;
+    }
+
+    public function decisionIndex(?int $userId, array $roleCodes): array
+    {
+        $rows = $this->decisionRequiredForQuery($userId, $roleCodes)
+            ->distinct(false)
+            ->select('p.id AS id', 'CASE WHEN earlier.id IS NULL AND s.purpose = :signOff
+                AND t.roleCode = :director AND t.roleName IS NOT NULL AND following.purpose = :payment
+                THEN 1 ELSE 0 END AS pay')
+            ->leftJoin('p.stages', 'earlier', 'WITH', 'earlier.status = :active AND (earlier.position < s.position OR (earlier.position = s.position AND earlier.id < s.id))')
+            ->leftJoin('p.stages', 'following', 'WITH', 'following.position > s.position AND following.status <> :skipped AND t.roleCode = :director')
+            ->setParameter('signOff', PurchaseStagePurpose::SIGN_OFF)
+            ->setParameter('director', PurchaseRoleCode::DIRECTOR)
+            ->setParameter('payment', PurchaseStagePurpose::PAYMENT)
+            ->setParameter('skipped', PurchaseStageStatus::SKIPPED)
+            ->addOrderBy('s.position')->addOrderBy('s.id')
+            ->addOrderBy('t.position')->addOrderBy('t.id')
+            ->addOrderBy('following.position')->addOrderBy('following.id')
+            ->getQuery()->getArrayResult();
+
+        $items = [];
+        foreach ($rows as $row) {
+            $items[$row['id']] ??= ['id' => $row['id'], 'pay' => (bool) $row['pay']];
+        }
+
+        return array_values($items);
     }
 
     public function countDecisionRequired(?int $userId, array $roleCodes): int
     {
-        $qb = $userId === null
-            ? $this->decisionRequiredQuery()
-            : $this->decisionRequiredForQuery($userId, $roleCodes);
-
-        return (int) $qb->select('COUNT(DISTINCT p.id)')
+        return (int) $this->decisionRequiredForQuery($userId, $roleCodes)
+            ->select('COUNT(DISTINCT p.id)')
             ->distinct(false)
             ->resetDQLPart('orderBy')
             ->getQuery()
             ->getSingleScalarResult();
     }
 
-    private function decisionRequiredForQuery(int $userId, array $roleCodes): QueryBuilder
+    private function decisionRequiredForQuery(?int $userId, array $roleCodes): QueryBuilder
     {
+        if ($userId === null) {
+            return $this->decisionRequiredQuery();
+        }
+
         $qb = $this->decisionRequiredQuery()
             ->andWhere($this->addressedExpr($roleCodes, 't', 'p'))
             ->setParameter('author', PurchaseTaskAssignment::AUTHOR)
@@ -80,17 +132,6 @@ class PurchaseRequestRepository extends ServiceEntityRepository
         }
 
         return $qb;
-    }
-
-    /**
-     * Все заявки, которые сейчас стоят в чьей-то очереди: активный этап и
-     * нерешённая задача, без фильтра «адресована мне». Для ROLE_ADMIN.
-     *
-     * @return list<PurchaseRequest>
-     */
-    public function findAllDecisionRequired(): array
-    {
-        return $this->decisionRequiredQuery()->getQuery()->getResult();
     }
 
     private function decisionRequiredQuery(): QueryBuilder
@@ -110,7 +151,8 @@ class PurchaseRequestRepository extends ServiceEntityRepository
             ->setParameter('active', PurchaseStageStatus::ACTIVE)
             ->setParameter('pending', PurchaseTaskDecision::PENDING)
             ->distinct()
-            ->addOrderBy('p.createdAt', 'ASC');
+            ->addOrderBy('p.createdAt', 'ASC')
+            ->addOrderBy('p.id', 'ASC');
     }
 
     /**
