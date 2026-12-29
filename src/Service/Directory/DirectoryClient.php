@@ -119,6 +119,22 @@ final class DirectoryClient
         return array_filter(array_intersect_key($this->organizations, $wanted));
     }
 
+    public function prefetchOrganizationPaths(array $ids): void
+    {
+        $seen = [];
+        while ($ids !== []) {
+            $organizations = $this->organizations($ids);
+            $seen += array_fill_keys($ids, true);
+            $ids = [];
+            foreach ($organizations as $organization) {
+                $parent = $organization['parent_id'];
+                if ($parent !== null && !isset($seen[$parent])) {
+                    $ids[$parent] = $parent;
+                }
+            }
+        }
+    }
+
     /** @return array<string, mixed>|null */
     public function organization(?int $id): ?array
     {
