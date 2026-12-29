@@ -605,7 +605,7 @@ final class PurchaseApiPresenter
      *
      * @param iterable<PurchaseRequest|PurchaseRequestComment|PurchaseRequestHistory|PurchaseRouteTemplate> $items
      */
-    public function prefetch(iterable $items): void
+    public function prefetch(iterable $items, bool $forList = false): void
     {
         $users = [];
         $organizations = [];
@@ -620,8 +620,10 @@ final class PurchaseApiPresenter
                         $users[] = $task->getDecidedById();
                     }
                 }
-                foreach ($item->getFiles() as $file) {
-                    $users[] = $file->getUploadedById();
+                if (!$forList) {
+                    foreach ($item->getFiles() as $file) {
+                        $users[] = $file->getUploadedById();
+                    }
                 }
             } elseif ($item instanceof PurchaseRequestComment) {
                 $users[] = $item->getAuthorId();
@@ -633,7 +635,11 @@ final class PurchaseApiPresenter
         }
 
         $this->directory->users($users);
-        $this->directory->organizations($organizations);
+        if ($forList) {
+            $this->directory->prefetchOrganizationPaths($organizations);
+        } else {
+            $this->directory->organizations($organizations);
+        }
     }
 
     /**

@@ -134,7 +134,7 @@ final class PurchaseController extends AbstractController
             $request->query->getBoolean('overdue'),
             $this->progressFilter($request),
         );
-        $this->presenter->prefetch($result['items']);
+        $this->presenter->prefetch($result['items'], forList: true);
 
         return $this->json([
             'items' => array_map(
@@ -196,6 +196,23 @@ final class PurchaseController extends AbstractController
                     'name' => $code->getLabel(),
                 ],
                 $this->roster->rolesOf($user->getId()),
+            ),
+        ]);
+    }
+
+    #[Route('/decision-required/count', name: 'spa_api_purchases_decision_required_count', methods: ['GET'])]
+    public function decisionRequiredCount(#[CurrentUser] ?JwtUser $user): JsonResponse
+    {
+        if (!$user instanceof JwtUser) {
+            throw $this->createAccessDeniedException();
+        }
+
+        $userId = $this->roster->isAdmin($user) ? null : $user->getId();
+
+        return $this->json([
+            'total' => $this->purchaseRepo->countDecisionRequired(
+                $userId,
+                $userId === null ? [] : $this->roster->roleCodesOf($userId),
             ),
         ]);
     }

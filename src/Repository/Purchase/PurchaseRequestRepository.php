@@ -52,6 +52,24 @@ class PurchaseRequestRepository extends ServiceEntityRepository
      */
     public function findDecisionRequiredFor(int $userId, array $roleCodes): array
     {
+        return $this->decisionRequiredForQuery($userId, $roleCodes)->getQuery()->getResult();
+    }
+
+    public function countDecisionRequired(?int $userId, array $roleCodes): int
+    {
+        $qb = $userId === null
+            ? $this->decisionRequiredQuery()
+            : $this->decisionRequiredForQuery($userId, $roleCodes);
+
+        return (int) $qb->select('COUNT(DISTINCT p.id)')
+            ->distinct(false)
+            ->resetDQLPart('orderBy')
+            ->getQuery()
+            ->getSingleScalarResult();
+    }
+
+    private function decisionRequiredForQuery(int $userId, array $roleCodes): QueryBuilder
+    {
         $qb = $this->decisionRequiredQuery()
             ->andWhere($this->addressedExpr($roleCodes, 't', 'p'))
             ->setParameter('author', PurchaseTaskAssignment::AUTHOR)
@@ -61,7 +79,7 @@ class PurchaseRequestRepository extends ServiceEntityRepository
             $qb->setParameter('roleCodes', $roleCodes, ArrayParameterType::STRING);
         }
 
-        return $qb->getQuery()->getResult();
+        return $qb;
     }
 
     /**
@@ -157,14 +175,20 @@ class PurchaseRequestRepository extends ServiceEntityRepository
             ->getQuery()
             ->getSingleScalarResult();
 
+        $offset = ($page - 1) * $pageSize;
+        if ($offset >= $total) {
+            return ['items' => [], 'total' => $total];
+        }
+
         $items = $qb
+            ->leftJoin('pr.category', 'category')->addSelect('category')
             ->orderBy('pr.createdAt', 'DESC')
-            ->setFirstResult(($page - 1) * $pageSize)
+            ->setFirstResult($offset)
             ->setMaxResults($pageSize)
             ->getQuery()
             ->getResult();
 
-        $this->warmUpStages($items);
+        $this->warmUpListItems($items);
 
         return ['items' => $items, 'total' => $total];
     }
@@ -202,20 +226,26 @@ class PurchaseRequestRepository extends ServiceEntityRepository
      *
      * @param list<PurchaseRequest> $items
      */
-    private function warmUpStages(array $items): void
+    private function warmUpListItems(array $items): void
     {
         if ($items === []) {
             return;
         }
 
+        $ids = array_map(static fn (PurchaseRequest $request): int => $request->getId(), $items);
+
         $this->createQueryBuilder('wpr')
             ->leftJoin('wpr.stages', 'wst')->addSelect('wst')
             ->leftJoin('wst.tasks', 'wta')->addSelect('wta')
             ->andWhere('wpr.id IN (:ids)')
-            ->setParameter('ids', array_map(
-                static fn (PurchaseRequest $request): int => (int) $request->getId(),
-                $items,
-            ))
+            ->setParameter('ids', $ids)
+            ->getQuery()
+            ->getResult();
+
+        $this->createQueryBuilder('pr')
+            ->leftJoin('pr.items', 'item')->addSelect('item')
+            ->andWhere('pr.id IN (:ids)')
+            ->setParameter('ids', $ids)
             ->getQuery()
             ->getResult();
     }
